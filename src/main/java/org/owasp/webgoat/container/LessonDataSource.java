@@ -10,6 +10,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
+import java.sql.Statement;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -80,6 +81,26 @@ public class LessonDataSource implements DataSource {
     passwordFor(username);
   }
 
+  /**
+   * Restores the learner's lesson tables. The schema is recreated first when the learner dropped it,
+   * as lesson SQL may do.
+   */
+  public void resetLessonSchema(String username) throws SQLException {
+    passwordFor(username);
+    boolean recreated;
+    synchronized (this) {
+      try (var connection = adminDataSource.getConnection();
+          var statement = connection.createStatement()) {
+        recreated = ensureLessonSchema(connection, statement, username);
+      }
+    }
+    if (!recreated) {
+      var flyway = flywayLessons.apply(username);
+      flyway.clean();
+      flyway.migrate();
+    }
+  }
+
   private String prepareLessonUser(String username) throws SQLException {
     var lessonUser = lessonUser(username);
     var password = HexFormat.of().formatHex(nextBytes());
@@ -100,32 +121,45 @@ public class LessonDataSource implements DataSource {
       } else {
         statement.execute("CREATE USER " + quote(lessonUser) + " PASSWORD '" + password + "'");
       }
-
-      String owner = null;
-      try (var query =
-          connection.prepareStatement(
-              "SELECT SCHEMA_OWNER FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?")) {
-        query.setString(1, username);
-        try (var resultSet = query.executeQuery()) {
-          if (resultSet.next()) {
-            owner = resultSet.getString(1);
-          }
-        }
-      }
-      if (!lessonUser.equals(owner)) {
-        // Schemas created before lessons had their own database user are owned by DBA, HSQLDB
-        // cannot change the owner of a schema, so recreate it with fresh lesson data.
-        if (owner != null) {
-          statement.execute("DROP SCHEMA " + quote(username) + " CASCADE");
-        }
-        statement.execute(
-            "CREATE SCHEMA " + quote(username) + " AUTHORIZATION " + quote(lessonUser));
-        flywayLessons.apply(username).migrate();
-      }
-      statement.execute(
-          "ALTER USER " + quote(lessonUser) + " SET INITIAL SCHEMA " + quote(username));
+      ensureLessonSchema(connection, statement, username);
     }
     return password;
+  }
+
+  /**
+   * Makes sure the learner's schema exists, is owned by the lesson user and is its initial schema.
+   *
+   * @return true when the schema was (re)created and migrated
+   */
+  private boolean ensureLessonSchema(Connection connection, Statement statement, String username)
+      throws SQLException {
+    var lessonUser = lessonUser(username);
+    String owner = null;
+    try (var query =
+        connection.prepareStatement(
+            "SELECT SCHEMA_OWNER FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?")) {
+      query.setString(1, username);
+      try (var resultSet = query.executeQuery()) {
+        if (resultSet.next()) {
+          owner = resultSet.getString(1);
+        }
+      }
+    }
+    var recreate = !lessonUser.equals(owner);
+    if (recreate) {
+      // Schemas created before lessons had their own database user are owned by DBA, HSQLDB
+      // cannot change the owner of a schema, so recreate it with fresh lesson data.
+      if (owner != null) {
+        statement.execute("DROP SCHEMA " + quote(username) + " CASCADE");
+      }
+      statement.execute(
+          "CREATE SCHEMA " + quote(username) + " AUTHORIZATION " + quote(lessonUser));
+      flywayLessons.apply(username).migrate();
+    }
+    // Dropping a schema resets the initial schema of its users.
+    statement.execute(
+        "ALTER USER " + quote(lessonUser) + " SET INITIAL SCHEMA " + quote(username));
+    return recreate;
   }
 
   private byte[] nextBytes() {

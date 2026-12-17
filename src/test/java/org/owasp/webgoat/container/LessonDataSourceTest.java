@@ -77,6 +77,26 @@ class LessonDataSourceTest extends LessonTest {
   }
 
   @Test
+  void resetRestoresDroppedLearnerSchema() throws Exception {
+    var user = (WebGoatUser) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+    try (var connection = lessonDataSource.getConnection();
+        var statement = connection.createStatement()) {
+      statement.execute("DROP SCHEMA \"" + user.getUsername() + "\" CASCADE");
+    }
+
+    mockMvc
+        .perform(MockMvcRequestBuilders.get("/service/restartlesson.mvc/SqlInjection"))
+        .andExpect(status().isOk());
+
+    try (var connection = lessonDataSource.getConnection();
+        var statement = connection.createStatement();
+        var resultSet = statement.executeQuery("SELECT COUNT(*) FROM user_data")) {
+      assertThat(resultSet.next()).isTrue();
+      assertThat(resultSet.getInt(1)).isPositive();
+    }
+  }
+
+  @Test
   void lessonConnectionRequiresLoggedInUser() {
     var context = SecurityContextHolder.getContext();
     SecurityContextHolder.clearContext();
