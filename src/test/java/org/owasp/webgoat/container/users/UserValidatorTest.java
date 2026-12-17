@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -58,6 +60,19 @@ class UserValidatorTest {
     Errors errors = new BeanPropertyBindingResult(userForm, "userForm");
     new UserValidator(userRepository).validate(userForm, errors);
     Assertions.assertThat(errors.hasErrors()).isTrue();
+    assertThat(errors.getFieldError("username").getCode()).isEqualTo("username.duplicate");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"webgoat-admin", "webgoat-user"})
+  void shouldNotRegisterReservedUsername(String username) {
+    UserForm userForm = new UserForm();
+    userForm.setAgree("true");
+    userForm.setUsername(username);
+    userForm.setPassword("webgoat");
+    userForm.setMatchingPassword("webgoat");
+    Errors errors = new BeanPropertyBindingResult(userForm, "userForm");
+    new UserValidator(userRepository).validate(userForm, errors);
     assertThat(errors.getFieldError("username").getCode()).isEqualTo("username.duplicate");
   }
 }

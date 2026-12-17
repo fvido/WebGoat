@@ -6,6 +6,7 @@ package org.owasp.webgoat.container.users;
 
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -27,6 +28,9 @@ public class DefaultUserInitializer implements ApplicationRunner {
   static final String ADMIN_USERNAME = "webgoat-admin";
   static final String LEGACY_DEMO_USERNAME = "webgoat-user";
   static final String LEGACY_DEFAULT_PASSWORD = "webgoat";
+
+  /** Names that sign-up refuses, so a learner never takes over the admin or the old demo user. */
+  static final Set<String> RESERVED_USERNAMES = Set.of(ADMIN_USERNAME, LEGACY_DEMO_USERNAME);
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
