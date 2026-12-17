@@ -24,7 +24,8 @@ public class UserValidator implements Validator {
   public void validate(Object o, Errors errors) {
     UserForm userForm = (UserForm) o;
 
-    if (userRepository.findByUsername(userForm.getUsername()) != null) {
+    if (DefaultUserInitializer.RESERVED_USERNAMES.contains(userForm.getUsername())
+        || userRepository.findByUsername(userForm.getUsername()) != null) {
       errors.rejectValue("username", "username.duplicate");
     }
 
