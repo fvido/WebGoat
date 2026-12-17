@@ -6,7 +6,12 @@ package org.owasp.webgoat.webwolf.requests;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +23,8 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 
 /**
  * Controller for fetching all the HTTP requests from WebGoat to WebWolf for a specific user.
@@ -33,7 +40,7 @@ public class Requests {
 
   @AllArgsConstructor
   @Getter
-  private class Tracert {
+  static class Tracert {
     private final Instant date;
     private final String path;
     private final String json;
@@ -42,7 +49,7 @@ public class Requests {
   @GetMapping
   public ModelAndView get(Authentication authentication) {
     var model = new ModelAndView("requests");
-    String username = (null != authentication) ? authentication.getName() : "anonymous";
+    String username = (null != authentication) ? authentication.getName() : null;
     var traces =
         traceRepository.findAll().stream()
             .filter(t -> allowedTrace(t, username))
@@ -53,20 +60,45 @@ public class Requests {
     return model;
   }
 
+  /* do not show the traces of one user to other users in a classroom setup */
   private boolean allowedTrace(HttpExchange t, String username) {
-    HttpExchange.Request req = t.getRequest();
-    boolean allowed = true;
-    /* do not show certain traces to other users in a classroom setup */
-    if (req.getUri().getPath().contains("/files") && !req.getUri().getPath().contains(username)) {
-      allowed = false;
-    } else if (req.getUri().getPath().contains("/landing")
-        && req.getUri().getQuery() != null
-        && req.getUri().getQuery().contains("uniqueCode")
-        && !req.getUri().getQuery().contains(StringUtils.reverse(username))) {
-      allowed = false;
-    }
+    return owner(t).map(owner -> owner.equals(username)).orElse(true);
+  }
 
-    return allowed;
+  /**
+   * The user a trace belongs to: the logged-in WebWolf user who made the request, the user in
+   * {@code /files/<user>/...} or the user whose reversed name is the {@code uniqueCode}. Requests
+   * without any of these, like the callbacks WebGoat makes in a lesson, have no owner.
+   */
+  private Optional<String> owner(HttpExchange t) {
+    if (t.getPrincipal() != null && t.getPrincipal().getName() != null) {
+      return Optional.of(t.getPrincipal().getName());
+    }
+    URI uri = t.getRequest().getUri();
+    return fileOwner(uri.getPath()).or(() -> uniqueCode(uri).map(StringUtils::reverse));
+  }
+
+  private Optional<String> fileOwner(String path) {
+    if (path == null) {
+      return Optional.empty();
+    }
+    List<String> segments = Arrays.asList(path.split("/"));
+    int files = segments.indexOf("files");
+    if (files >= 0 && files + 1 < segments.size()) {
+      return Optional.of(segments.get(files + 1));
+    }
+    return Optional.empty();
+  }
+
+  private Optional<String> uniqueCode(URI uri) {
+    List<String> codes =
+        UriComponentsBuilder.fromUri(uri).build().getQueryParams().get("uniqueCode");
+    if (codes == null) {
+      return Optional.empty();
+    }
+    return codes.stream()
+        .map(code -> code == null ? "" : UriUtils.decode(code, StandardCharsets.UTF_8))
+        .findFirst();
   }
 
   private String path(HttpExchange t) {
