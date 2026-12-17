@@ -66,6 +66,6 @@ public class DatabaseConfiguration {
 
   @Bean
   public LessonDataSource lessonDataSource(DataSource dataSource) {
-    return new LessonDataSource(dataSource);
+    return new LessonDataSource(dataSource, properties.getUrl(), flywayLessons());
   }
 }
