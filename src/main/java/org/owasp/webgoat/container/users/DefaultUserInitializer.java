@@ -4,64 +4,91 @@
  */
 package org.owasp.webgoat.container.users;
 
-import lombok.AllArgsConstructor;
+import java.security.SecureRandom;
+import java.util.Base64;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 /**
- * Seeds default accounts on first startup so that the platform is immediately usable
- * without manual database intervention.
+ * Creates the platform admin once from the operator-supplied {@code webgoat.admin.password}
+ * (environment variable {@code WEBGOAT_ADMIN_PASSWORD}). Without it, no admin is created.
  *
- * <p>If the users already exist, their credentials are left untouched (for normal users)
- * or re-ensured (for admins), making this bean idempotent across restarts.
+ * <p>An existing admin keeps its password across restarts. Accounts that older versions seeded
+ * with the public default password are taken out of use.
  */
 @Component
-@AllArgsConstructor
 @Slf4j
 public class DefaultUserInitializer implements ApplicationRunner {
 
-  private static final String ADMIN_USERNAME = "webgoat-admin";
-  private static final String DEFAULT_USER_USERNAME = "webgoat-user";
-  private static final String DEFAULT_PASSWORD = "webgoat";
+  static final String ADMIN_USERNAME = "webgoat-admin";
+  static final String LEGACY_DEMO_USERNAME = "webgoat-user";
+  static final String LEGACY_DEFAULT_PASSWORD = "webgoat";
+
+  private static final SecureRandom RANDOM = new SecureRandom();
 
   private final UserRepository userRepository;
-  private final UserService userService;
+  private final String adminPassword;
+
+  public DefaultUserInitializer(
+      UserRepository userRepository, @Value("${webgoat.admin.password:}") String adminPassword) {
+    this.userRepository = userRepository;
+    this.adminPassword = adminPassword;
+  }
 
   @Override
   public void run(ApplicationArguments args) {
-    // 1. Seed the default admin
-    if (userRepository.existsByUsername(ADMIN_USERNAME)) {
-      // Always ensure the admin has the correct role AND the known demo password so that
-      // the credentials remain predictable after every restart regardless of mid-session resets.
-      var admin = new WebGoatUser(ADMIN_USERNAME, DEFAULT_PASSWORD, WebGoatUser.ROLE_ADMIN);
-      // The path the admin follows is not a credential; it stays.
-      var existing = userRepository.findByUsername(ADMIN_USERNAME);
-      if (existing != null) {
-        admin.setTrack(existing.getTrack());
-        admin.setTrackChosen(existing.isTrackChosen());
-      }
-      userRepository.save(admin);
-      log.info(
-          "Ensured '{}' account is WEBGOAT_ADMIN with the default demo password.",
-          ADMIN_USERNAME);
-    } else {
-      userRepository.save(new WebGoatUser(ADMIN_USERNAME, DEFAULT_PASSWORD, WebGoatUser.ROLE_ADMIN));
-      log.info(
-          "Created default admin account '{}' with role {}.",
-          ADMIN_USERNAME,
-          WebGoatUser.ROLE_ADMIN);
+    if (StringUtils.hasText(adminPassword) && LEGACY_DEFAULT_PASSWORD.equals(adminPassword)) {
+      throw new IllegalStateException(
+          "webgoat.admin.password must not be the public default password");
     }
+    initializeAdmin();
+    lockLegacyDemoUser();
+  }
 
-    // 2. Seed the default regular user
-    if (!userRepository.existsByUsername(DEFAULT_USER_USERNAME)) {
-      // Use UserService here because it properly provisions lessons and progress trackers
-      // for a normal user, which is required for them to actually play the game.
-      userService.addUser(DEFAULT_USER_USERNAME, DEFAULT_PASSWORD);
-      log.info("Created default regular user account '{}' and provisioned lessons.", DEFAULT_USER_USERNAME);
-    } else {
-      log.info("Default regular user account '{}' already exists. Skipping initialization.", DEFAULT_USER_USERNAME);
+  private void initializeAdmin() {
+    var existing = userRepository.findByUsername(ADMIN_USERNAME);
+    if (existing != null && !hasLegacyPassword(existing)) {
+      return;
     }
+    if (!StringUtils.hasText(adminPassword)) {
+      if (existing != null) {
+        userRepository.delete(existing);
+        log.warn("Removed admin account '{}' that had the public default password.", ADMIN_USERNAME);
+      }
+      log.info("No admin account created: set WEBGOAT_ADMIN_PASSWORD to create '{}'.", ADMIN_USERNAME);
+      return;
+    }
+    var admin = new WebGoatUser(ADMIN_USERNAME, adminPassword, WebGoatUser.ROLE_ADMIN);
+    if (existing != null) {
+      admin.setTrack(existing.getTrack());
+      admin.setTrackChosen(existing.isTrackChosen());
+    }
+    userRepository.save(admin);
+    log.info("Set the password of admin account '{}' from WEBGOAT_ADMIN_PASSWORD.", ADMIN_USERNAME);
+  }
+
+  private void lockLegacyDemoUser() {
+    var demoUser = userRepository.findByUsername(LEGACY_DEMO_USERNAME);
+    if (demoUser != null && hasLegacyPassword(demoUser)) {
+      var locked = new WebGoatUser(LEGACY_DEMO_USERNAME, randomPassword(), demoUser.getRole());
+      locked.setTrack(demoUser.getTrack());
+      locked.setTrackChosen(demoUser.isTrackChosen());
+      userRepository.save(locked);
+      log.warn("Locked account '{}' that had the public default password.", LEGACY_DEMO_USERNAME);
+    }
+  }
+
+  private static boolean hasLegacyPassword(WebGoatUser user) {
+    return LEGACY_DEFAULT_PASSWORD.equals(user.getPassword());
+  }
+
+  private static String randomPassword() {
+    var bytes = new byte[32];
+    RANDOM.nextBytes(bytes);
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
   }
 }

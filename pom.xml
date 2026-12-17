@@ -108,6 +108,8 @@
     <spotless-maven-plugin.version>3.12.0</spotless-maven-plugin.version>
     <waittimeForServerStart>60</waittimeForServerStart>
     <webdriver.version>6.4.0</webdriver.version>
+    <!-- Test-only admin password for the server that the integration tests start. -->
+    <webgoat.admin.password>it-admin-password</webgoat.admin.password>
     <webgoat.context>/WebGoat</webgoat.context>
     <webgoat.port>8080</webgoat.port>
     <!-- Spring Boot 4 resolves version-less webjars URLs via webjars-locator-lite -->
@@ -573,6 +575,7 @@
           <systemPropertyVariables>
             <logback.configurationFile>${basedir}/src/test/resources/logback-test.xml</logback.configurationFile>
             <webgoat.log.file>${it.log.file}</webgoat.log.file>
+            <webgoat.admin.password>${webgoat.admin.password}</webgoat.admin.password>
             <junit.jupiter.execution.parallel.enabled>${it.parallel}</junit.jupiter.execution.parallel.enabled>
             <junit.jupiter.execution.parallel.mode.default>same_thread</junit.jupiter.execution.parallel.mode.default>
             <junit.jupiter.execution.parallel.mode.classes.default>concurrent</junit.jupiter.execution.parallel.mode.classes.default>
@@ -844,6 +847,7 @@
                     <argument>-Dwebgoat.server.directory=${java.io.tmpdir}/webgoat_${webgoat.port}</argument>
                     <argument>-Dwebgoat.user.directory=${java.io.tmpdir}/webgoat_${webgoat.port}</argument>
                     <argument>-Dspring.main.banner-mode=off</argument>
+                    <argument>-Dwebgoat.admin.password=${webgoat.admin.password}</argument>
                     <argument>--enable-native-access=ALL-UNNAMED</argument>
                     <argument>--add-opens</argument>
                     <argument>java.base/java.lang=ALL-UNNAMED</argument>
