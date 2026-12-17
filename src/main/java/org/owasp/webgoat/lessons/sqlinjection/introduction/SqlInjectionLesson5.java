@@ -12,6 +12,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import javax.sql.DataSource;
 import org.owasp.webgoat.container.LessonDataSource;
 import org.owasp.webgoat.container.assignments.AssignmentEndpoint;
 import org.owasp.webgoat.container.assignments.AssignmentHints;
@@ -31,16 +32,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class SqlInjectionLesson5 implements AssignmentEndpoint {
 
   private final LessonDataSource dataSource;
+  private final DataSource adminDataSource;
 
-  public SqlInjectionLesson5(LessonDataSource dataSource) {
+  public SqlInjectionLesson5(LessonDataSource dataSource, DataSource adminDataSource) {
     this.dataSource = dataSource;
+    this.adminDataSource = adminDataSource;
   }
 
   @PostConstruct
   public void createUser() {
     // HSQLDB does not support CREATE USER with IF NOT EXISTS so we need to do it in code (using
-    // DROP first will throw error if user does not exists)
-    try (Connection connection = dataSource.getConnection()) {
+    // DROP first will throw error if user does not exists). Creating a user needs admin rights,
+    // which the learner's lesson connection does not have.
+    try (Connection connection = adminDataSource.getConnection()) {
       try (var statement =
           connection.prepareStatement("CREATE USER unauthorized_user PASSWORD test")) {
         statement.execute();

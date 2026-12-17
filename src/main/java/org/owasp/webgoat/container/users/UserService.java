@@ -4,15 +4,14 @@
  */
 package org.owasp.webgoat.container.users;
 
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.function.Function;
 import lombok.AllArgsConstructor;
-import org.flywaydb.core.Flyway;
+import org.owasp.webgoat.container.LessonDataSource;
 import org.owasp.webgoat.container.lessons.Initializable;
 import org.owasp.webgoat.container.mailbox.Email;
 import org.owasp.webgoat.container.mailbox.MailboxRepository;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
@@ -23,8 +22,7 @@ public class UserService implements UserDetailsService {
 
   private final UserRepository userRepository;
   private final UserProgressRepository userTrackerRepository;
-  private final JdbcTemplate jdbcTemplate;
-  private final Function<String, Flyway> flywayLessons;
+  private final LessonDataSource lessonDataSource;
   private final List<Initializable> lessonInitializables;
   private final MailboxRepository mailboxRepository;
 
@@ -75,8 +73,11 @@ public class UserService implements UserDetailsService {
   }
 
   private void createLessonsForUser(WebGoatUser webGoatUser) {
-    jdbcTemplate.execute("CREATE SCHEMA \"" + webGoatUser.getUsername() + "\" authorization dba");
-    flywayLessons.apply(webGoatUser.getUsername()).migrate();
+    try {
+      lessonDataSource.createLessonSchema(webGoatUser.getUsername());
+    } catch (SQLException e) {
+      throw new IllegalStateException("Unable to create lessons for " + webGoatUser.getUsername(), e);
+    }
   }
 
   public List<WebGoatUser> getAllUsers() {
